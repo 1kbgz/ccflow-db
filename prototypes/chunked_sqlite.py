@@ -1,6 +1,7 @@
 """Throwaway SQLite sink experiment. Run with python prototypes/chunked_sqlite.py."""
 
 import sqlite3
+from collections.abc import Sequence
 from contextlib import closing
 from itertools import islice
 from math import isnan
@@ -28,7 +29,7 @@ def typed_row(row, schema, primary_key):
     return tuple(values)
 
 
-def write_batches(config, table, rows, *, schema, batch_size, mode="append", primary_key=()):
+def write_batches(config, table, rows, *, schema, batch_size, mode="append", primary_key: Sequence[str] = ()):
     """Require a fixed schema across all batches. Commit the whole stream or roll it back."""
     if batch_size < 1 or mode not in {"append", "replace", "upsert"}:
         raise ValueError("Expected a positive batch size and append, replace or upsert")
@@ -39,6 +40,7 @@ def write_batches(config, table, rows, *, schema, batch_size, mode="append", pri
     if not batch:
         return 0
     columns = list(schema)
+    primary_key = list(primary_key)
     sql = _insert_sql(table, columns, mode, primary_key)
     count = 0
     with closing(config.connect()) as connection, connection:
@@ -51,7 +53,7 @@ def write_batches(config, table, rows, *, schema, batch_size, mode="append", pri
         if {r["name"]: r["type"] for r in info} != schema:
             raise ValueError("Existing table does not match the declared schema")
         actual_key = [r["name"] for r in sorted(info, key=lambda r: r["pk"]) if r["pk"]]
-        if actual_key != list(primary_key):
+        if actual_key != primary_key:
             raise ValueError("Existing table does not match the declared primary key")
         while batch:
             connection.executemany(sql, (typed_row(row, schema, primary_key) for row in batch))
